@@ -103,7 +103,7 @@ AAPANEL_CMD = (
 
 # 其他预设安装命令
 XUI_CMD = "bash <(curl -Ls https://raw.githubusercontent.com/NameQC/x-ui/master/install.sh)"
-REALMT_CMD = "bash <(curl -sL https://raw.githubusercontent.com/NameQC/realm_manager/main/realm_manager.sh)"
+REALMT_CMD = "bash <(curl -sSL --retry 3 https://raw.githubusercontent.com/NameQC/realm_manager/main/realm_manager.sh)"
 JUMPSERVER_CMD = "curl -sSL https://resource.fit2cloud.com/jumpserver/jumpserver/releases/download/v3.10.23/quick_start.sh | bash"
 
 # 查看所有监听端口与防火墙放行规则
@@ -120,10 +120,10 @@ PORTS_CMD = (
 
 # 节点脚本：CentOS 用 yum；Ubuntu/Debian 自动换成 apt（脚本本身支持两者）
 NODE_CMD_YUM = """yum install wget -y
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/NameQC/Work-L2TP/master/l2tp-modern.sh)"""
+bash <(curl -Ls https://raw.githubusercontent.com/NameQC/x-ui/master/install.sh)"""
 
 NODE_CMD_APT = """apt-get update -y && apt-get install -y wget
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/NameQC/Work-L2TP/master/l2tp-modern.sh)"""
+bash <(curl -Ls https://raw.githubusercontent.com/NameQC/x-ui/master/install.sh)"""
 
 # 一键安装时自动回答交互式提问；留空即采用脚本默认值
 AUTO_RULES = [
@@ -135,6 +135,14 @@ AUTO_RULES = [
     ("[y/n]", "y\n"),
     ("y/N", "y\n"),
     ("Press any key to start", "\n"),
+]
+
+# 纯导航类提示（如「按 Enter 键返回主菜单...」）需要可重复应答：
+# 脚本每个操作后都会再问一次，不能用 seen 去重。应答后从 scan 中移除该片段，防止同一批输出反复触发。
+REPEAT_RULES = [
+    ("按 Enter 键", "\n"),
+    ("按ENTER键", "\n"),
+    ("Press Enter", "\n"),
 ]
 
 # ============================ 键盘 ============================
@@ -280,7 +288,7 @@ async def on_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Enter：向服务器发送回车（脚本提示「按 Enter 继续/返回主菜单」时点它）。\n"
         "Ctrl+C：中止当前正在执行的命令；未执行任何命令时按下无效果。\n"
         "导出日志：把最近一次命令的完整输出作为 txt 文件发给你，不在服务器执行任何命令。\n\n"
-     
+
         "其他：/id 查看自己的 ID，/disconnect 断开连接",
         reply_markup=KEYBOARD,
         parse_mode="Markdown",
@@ -551,6 +559,14 @@ async def stream_process(
                                 proc.stdin.write(answer)
                             except Exception as exc:
                                 log.warning("自动应答失败 %s: %s", pattern, exc)
+                    # 可重复导航提示（按 Enter 继续/返回主菜单）：应答后从 scan 移除，防同一批输出反复触发
+                    for pattern, answer in REPEAT_RULES:
+                        if pattern in scan:
+                            try:
+                                proc.stdin.write(answer)
+                            except Exception as exc:
+                                log.warning("自动应答失败 %s: %s", pattern, exc)
+                            scan = scan.replace(pattern, "")
                 await flush()
                 # 若被节流跳过（脚本停在 read 等待输入、后续再无输出），保证这批也推出去
                 schedule_flush()
@@ -733,22 +749,23 @@ async def on_connected_command(update: Update, context: ContextTypes.DEFAULT_TYP
                 "🟢 命令仍在执行中，输出会持续推送；如需中止请点「Ctrl+C」或「断开登录」。"
             )
             return
-        # Enter 按钮：向远端 PTY 发送换行，用于"按 Enter 继续 / 返回主菜单"等交互
+        # Enter 按钮：向远端 PTY 发送换行，用于"按 Enter 继续 / 返回主菜单"等交互。
+        # 成功时不追加任何提示文字：脚本收到回车后输出（菜单重绘/下一步提示）
+        # 会自然连着显示在输出消息里，无需「已发送 Enter」这类多余字样。
         if text == "Enter":
             proc = context.user_data.get("proc")
             if proc is None:
-                await append_output_note(context, "\n⚠️ 执行进程已结束，无法发送 Enter。")
+                await update.message.reply_text("⚠️ 当前没有正在执行的命令。")
                 return
             try:
                 proc.stdin.write("\n")
-                await append_output_note(context, "\n⏎ 已发送 Enter")
             except Exception as exc:
                 await append_output_note(context, f"\n❌ 发送 Enter 失败：{exc}")
             return
         if text == "Ctrl+C":
             proc = context.user_data.get("proc")
             if proc is None:
-                await append_output_note(context, "\n⌨️ 已发送 Ctrl+C（SIGINT）")
+                await update.message.reply_text("⚠️ 当前没有正在执行的命令，无需 Ctrl+C。")
                 return
             try:
                 proc.stdin.write("\x03")
@@ -758,11 +775,11 @@ async def on_connected_command(update: Update, context: ContextTypes.DEFAULT_TYP
             return
         proc = context.user_data.get("proc")
         if proc is None:
-            await append_output_note(context, "\n⚠️ 执行进程已结束，请重新发送命令。")
+            await update.message.reply_text("⚠️ 当前没有正在执行的命令，请重新发送命令。")
             return
         try:
+            # 成功时不追加提示：PTY 会回显输入内容，脚本响应也会连着输出显示
             proc.stdin.write(text + "\n")
-            await append_output_note(context, "\n⌨️ 已输入（内容不回显）")
         except Exception as exc:
             await append_output_note(context, f"\n❌ 输入失败：{exc}")
         return
