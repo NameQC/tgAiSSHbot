@@ -120,10 +120,10 @@ PORTS_CMD = (
 
 # 节点脚本：CentOS 用 yum；Ubuntu/Debian 自动换成 apt（脚本本身支持两者）
 NODE_CMD_YUM = """yum install wget -y
-bash <(curl -Ls https://raw.githubusercontent.com/NameQC/x-ui/master/install.sh)"""
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/NameQC/Work-L2TP/master/l2tp-modern.sh)"""
 
 NODE_CMD_APT = """apt-get update -y && apt-get install -y wget
-bash <(curl -Ls https://raw.githubusercontent.com/NameQC/x-ui/master/install.sh)"""
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/NameQC/Work-L2TP/master/l2tp-modern.sh)"""
 
 # 一键安装时自动回答交互式提问；留空即采用脚本默认值
 AUTO_RULES = [
@@ -280,7 +280,7 @@ async def on_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Enter：向服务器发送回车（脚本提示「按 Enter 继续/返回主菜单」时点它）。\n"
         "Ctrl+C：中止当前正在执行的命令；未执行任何命令时按下无效果。\n"
         "导出日志：把最近一次命令的完整输出作为 txt 文件发给你，不在服务器执行任何命令。\n\n"
-
+     
         "其他：/id 查看自己的 ID，/disconnect 断开连接",
         reply_markup=KEYBOARD,
         parse_mode="Markdown",
@@ -791,11 +791,31 @@ async def on_connected_command(update: Update, context: ContextTypes.DEFAULT_TYP
             return
         if text == "确认":
             action = context.user_data.pop("confirm_action", None)
-            context.user_data.pop("confirm_msg", None)
+            confirm_msg = context.user_data.pop("confirm_msg", None)
             if not action:
                 context.user_data["state"] = "connected" if context.user_data.get("ssh") else "idle"
                 await update.message.reply_text("确认信息已失效，请重新发送命令。", reply_markup=KEYBOARD)
                 return
+            # 删掉「确认 / 按错了」询问框，保持聊天干净（与「按错了」分支一致）
+            if confirm_msg is not None:
+                try:
+                    await confirm_msg.delete()
+                except Exception:
+                    pass
+            _, label = CONFIRM_ACTIONS[action]
+            # 关键：确认后必须立刻切换底部键盘。回复键盘是「粘性」的，
+            # 输出消息本身不带键盘（为保持单条滚动输出），若这里不发一条
+            # 带键盘的消息，底部会一直停留在「确认 / 按错了」。
+            # 注意不能用 edit 改键盘：Telegram 的 editMessageText 不支持
+            # 更换 ReplyKeyboardMarkup，只能新发一条带键盘的消息。
+            await context.bot.send_message(
+                chat_id=update.effective_chat.id,
+                text=(
+                    f"✅ 已确认，开始执行「{label}」\n"
+                    "⌨️ 执行键盘：Enter / Ctrl+C / 返回 / 断开登录 / 导出日志"
+                ),
+                reply_markup=RUN_KEYBOARD,
+            )
             context.user_data["state"] = "connected"
             await execute_confirmed(update, context, action)
             return
