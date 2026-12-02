@@ -66,7 +66,7 @@ KNOWN_HOSTS = os.getenv("SSH_KNOWN_HOSTS") or None
 KEY_PATH = os.getenv("SSH_KEY_PATH") or None
 PROXY_URL = os.getenv("TG_PROXY_URL") or None  # 大陆服务器连不上 Telegram 时填代理，如 http://127.0.0.1:7890
 
-MAX_MSG = 1750
+MAX_MSG = 3500
 # 内存中保留的完整日志上限（字符），防止超长安装日志长期占内存；导出时取最新部分
 MAX_LOG_CHARS = 2_000_000
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)")
@@ -103,7 +103,7 @@ AAPANEL_CMD = (
 
 # 其他预设安装命令
 XUI_CMD = "bash <(curl -Ls https://raw.githubusercontent.com/NameQC/x-ui/master/install.sh)"
-REALMT_CMD = "bash <(curl -sSL --retry 3 https://raw.githubusercontent.com/NameQC/realm_manager/main/realm_manager.sh)"
+REALMT_CMD = "bash <(curl -sL https://raw.githubusercontent.com/NameQC/realm_manager/main/realm_manager.sh)"
 JUMPSERVER_CMD = "curl -sSL https://resource.fit2cloud.com/jumpserver/jumpserver/releases/download/v3.10.23/quick_start.sh | bash"
 
 # 查看所有监听端口与防火墙放行规则
@@ -120,10 +120,10 @@ PORTS_CMD = (
 
 # 节点脚本：CentOS 用 yum；Ubuntu/Debian 自动换成 apt（脚本本身支持两者）
 NODE_CMD_YUM = """yum install wget -y
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/NameQC/Work-L2TP/master/l2tp-modern.sh)""""
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/NameQC/Work-L2TP/master/l2tp-modern.sh)"""
 
 NODE_CMD_APT = """apt-get update -y && apt-get install -y wget
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/NameQC/Work-L2TP/master/l2tp-modern.sh)""""
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/NameQC/Work-L2TP/master/l2tp-modern.sh)"""
 
 # 一键安装时自动回答交互式提问；留空即采用脚本默认值
 AUTO_RULES = [
@@ -135,14 +135,6 @@ AUTO_RULES = [
     ("[y/n]", "y\n"),
     ("y/N", "y\n"),
     ("Press any key to start", "\n"),
-]
-
-# 纯导航类提示（如「按 Enter 键返回主菜单...」）需要可重复应答：
-# 脚本每个操作后都会再问一次，不能用 seen 去重。应答后从 scan 中移除该片段，防止同一批输出反复触发。
-REPEAT_RULES = [
-    ("按 Enter 键", "\n"),
-    ("按ENTER键", "\n"),
-    ("Press Enter", "\n"),
 ]
 
 # ============================ 键盘 ============================
@@ -435,25 +427,20 @@ async def stream_process(
     conn: asyncssh.SSHClientConnection,
     label: str,
     status_msg,
-    auto_answer: bool = True,
 ) -> None:
-    """实时读取 PTY 输出、按需自动回答交互提问，所有输出合并到同一条消息。"""
+    """实时读取 PTY 输出、自动回答交互提问，所有输出合并到同一条消息。"""
     # 服务器反馈全部累积到这一条消息里，不再拆成多条发送
-    hint = (
+    all_output = (
+        f"🚀 开始执行「{label}」，输出实时推送。\n"
         "若脚本提问，直接把答案发到聊天框；常用提问已自动应答。\n\n"
-        if auto_answer
-        else "⚠️ 本命令不自动应答：脚本提问时请直接在聊天框输入答案\n"
-             "（IP 范围 / 预共享密钥 / 用户名 / 密码等），\n"
-             "遇到「Press any key」可点「Enter」按钮。\n\n"
     )
-    all_output = f"🚀 开始执行「{label}」，输出实时推送。\n{hint}"
     scan = ""
     seen: set[str] = set()
     started = time.monotonic()
     last_flush = started
     last_sent = ""
-    # Telegram 单条消息硬上限 1900 字符，留余量给截断提示
-    DISPLAY_LIMIT = 1900
+    # Telegram 单条消息硬上限 4096 字符，留余量给截断提示
+    DISPLAY_LIMIT = 3800
     # screen = 当前显示层：遇到脚本 clear 清屏时重置为新内容（不接着旧的往下堆）
     # all_output = 完整日志层：始终累积，供「导出日志」打包，不受清屏影响
     screen = ""
@@ -550,23 +537,13 @@ async def stream_process(
                 scan += c
                 if len(scan) > 2000:
                     scan = scan[-1000:]
-                # auto_answer=False 时不自动回答，交给用户在聊天框里逐项输入
-                if auto_answer:
-                    for pattern, answer in AUTO_RULES:
-                        if pattern not in seen and pattern in scan:
-                            seen.add(pattern)
-                            try:
-                                proc.stdin.write(answer)
-                            except Exception as exc:
-                                log.warning("自动应答失败 %s: %s", pattern, exc)
-                    # 可重复导航提示（按 Enter 继续/返回主菜单）：应答后从 scan 移除，防同一批输出反复触发
-                    for pattern, answer in REPEAT_RULES:
-                        if pattern in scan:
-                            try:
-                                proc.stdin.write(answer)
-                            except Exception as exc:
-                                log.warning("自动应答失败 %s: %s", pattern, exc)
-                            scan = scan.replace(pattern, "")
+                for pattern, answer in AUTO_RULES:
+                    if pattern not in seen and pattern in scan:
+                        seen.add(pattern)
+                        try:
+                            proc.stdin.write(answer)
+                        except Exception as exc:
+                            log.warning("自动应答失败 %s: %s", pattern, exc)
                 await flush()
                 # 若被节流跳过（脚本停在 read 等待输入、后续再无输出），保证这批也推出去
                 schedule_flush()
@@ -621,7 +598,6 @@ async def start_process(
     context: ContextTypes.DEFAULT_TYPE,
     cmd: str,
     label: str,
-    auto_answer: bool = True,
 ) -> None:
     conn = context.user_data.get("ssh")
     # 检测连接是否已被服务器/NAT 重置，避免拿死连接执行命令
@@ -658,7 +634,7 @@ async def start_process(
 
     context.user_data["proc"] = proc
     task = asyncio.create_task(
-        stream_process(update, context, proc, conn, label, status, auto_answer)
+        stream_process(update, context, proc, conn, label, status)
     )
     context.user_data["task"] = task
 
@@ -749,23 +725,22 @@ async def on_connected_command(update: Update, context: ContextTypes.DEFAULT_TYP
                 "🟢 命令仍在执行中，输出会持续推送；如需中止请点「Ctrl+C」或「断开登录」。"
             )
             return
-        # Enter 按钮：向远端 PTY 发送换行，用于"按 Enter 继续 / 返回主菜单"等交互。
-        # 成功时不追加任何提示文字：脚本收到回车后输出（菜单重绘/下一步提示）
-        # 会自然连着显示在输出消息里，无需「已发送 Enter」这类多余字样。
+        # Enter 按钮：向远端 PTY 发送换行，用于"按 Enter 继续 / 返回主菜单"等交互
         if text == "Enter":
             proc = context.user_data.get("proc")
             if proc is None:
-                await update.message.reply_text("⚠️ 当前没有正在执行的命令。")
+                await append_output_note(context, "\n⚠️ 执行进程已结束，无法发送 Enter。")
                 return
             try:
                 proc.stdin.write("\n")
+                await append_output_note(context, "\n⏎ 已发送 Enter")
             except Exception as exc:
                 await append_output_note(context, f"\n❌ 发送 Enter 失败：{exc}")
             return
         if text == "Ctrl+C":
             proc = context.user_data.get("proc")
             if proc is None:
-                await update.message.reply_text("⚠️ 当前没有正在执行的命令，无需 Ctrl+C。")
+                await append_output_note(context, "\n⌨️ 已发送 Ctrl+C（SIGINT）")
                 return
             try:
                 proc.stdin.write("\x03")
@@ -775,11 +750,11 @@ async def on_connected_command(update: Update, context: ContextTypes.DEFAULT_TYP
             return
         proc = context.user_data.get("proc")
         if proc is None:
-            await update.message.reply_text("⚠️ 当前没有正在执行的命令，请重新发送命令。")
+            await append_output_note(context, "\n⚠️ 执行进程已结束，请重新发送命令。")
             return
         try:
-            # 成功时不追加提示：PTY 会回显输入内容，脚本响应也会连着输出显示
             proc.stdin.write(text + "\n")
+            await append_output_note(context, "\n⌨️ 已输入（内容不回显）")
         except Exception as exc:
             await append_output_note(context, f"\n❌ 输入失败：{exc}")
         return
@@ -808,31 +783,11 @@ async def on_connected_command(update: Update, context: ContextTypes.DEFAULT_TYP
             return
         if text == "确认":
             action = context.user_data.pop("confirm_action", None)
-            confirm_msg = context.user_data.pop("confirm_msg", None)
+            context.user_data.pop("confirm_msg", None)
             if not action:
                 context.user_data["state"] = "connected" if context.user_data.get("ssh") else "idle"
                 await update.message.reply_text("确认信息已失效，请重新发送命令。", reply_markup=KEYBOARD)
                 return
-            # 删掉「确认 / 按错了」询问框，保持聊天干净（与「按错了」分支一致）
-            if confirm_msg is not None:
-                try:
-                    await confirm_msg.delete()
-                except Exception:
-                    pass
-            _, label = CONFIRM_ACTIONS[action]
-            # 关键：确认后必须立刻切换底部键盘。回复键盘是「粘性」的，
-            # 输出消息本身不带键盘（为保持单条滚动输出），若这里不发一条
-            # 带键盘的消息，底部会一直停留在「确认 / 按错了」。
-            # 注意不能用 edit 改键盘：Telegram 的 editMessageText 不支持
-            # 更换 ReplyKeyboardMarkup，只能新发一条带键盘的消息。
-            await context.bot.send_message(
-                chat_id=update.effective_chat.id,
-                text=(
-                    f"✅ 已确认，开始执行「{label}」\n"
-                    "⌨️ 执行键盘：Enter / Ctrl+C / 返回 / 断开登录 / 导出日志"
-                ),
-                reply_markup=RUN_KEYBOARD,
-            )
             context.user_data["state"] = "connected"
             await execute_confirmed(update, context, action)
             return
@@ -989,9 +944,7 @@ async def execute_confirmed(
         except Exception:
             pass
         cmd = NODE_CMD_YUM if os_hint == "yum" else NODE_CMD_APT
-        # L2TP 脚本会逐项询问 IP 范围/密钥/账号，必须留给用户手动输入，
-        # 否则空行会被当成默认值一路跑下去，最终因缺少 nss 依赖编译失败
-        await start_process(update, context, cmd, label, auto_answer=False)
+        await start_process(update, context, cmd, label)
         return
     presets = {
         "bt": BT_CMD,
