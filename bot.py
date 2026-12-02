@@ -66,7 +66,7 @@ KNOWN_HOSTS = os.getenv("SSH_KNOWN_HOSTS") or None
 KEY_PATH = os.getenv("SSH_KEY_PATH") or None
 PROXY_URL = os.getenv("TG_PROXY_URL") or None  # 大陆服务器连不上 Telegram 时填代理，如 http://127.0.0.1:7890
 
-MAX_MSG = 3500
+MAX_MSG = 1750
 # 内存中保留的完整日志上限（字符），防止超长安装日志长期占内存；导出时取最新部分
 MAX_LOG_CHARS = 2_000_000
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)")
@@ -452,8 +452,8 @@ async def stream_process(
     started = time.monotonic()
     last_flush = started
     last_sent = ""
-    # Telegram 单条消息硬上限 4096 字符，留余量给截断提示
-    DISPLAY_LIMIT = 3800
+    # Telegram 单条消息硬上限 1900 字符，留余量给截断提示
+    DISPLAY_LIMIT = 1900
     # screen = 当前显示层：遇到脚本 clear 清屏时重置为新内容（不接着旧的往下堆）
     # all_output = 完整日志层：始终累积，供「导出日志」打包，不受清屏影响
     screen = ""
