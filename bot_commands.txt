@@ -1,0 +1,12 @@
+start - 显示帮助与按钮
+server - 查看目前已登录的服务器信息
+ports - 查看服务器所有已开放端口
+openports - 开放指定端口
+bt - 搭建宝塔面板
+l2tp - 搭建L2TP
+aapanel - 安装国际版宝塔
+xui - 搭建x-ui
+realmt - Realmt 端口转发
+jumpserver - jumpserver堡垒
+id - 查看自己的 Telegram ID
+disconnect - 断开服务器连接
