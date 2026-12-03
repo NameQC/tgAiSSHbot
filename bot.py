@@ -66,7 +66,7 @@ KNOWN_HOSTS = os.getenv("SSH_KNOWN_HOSTS") or None
 KEY_PATH = os.getenv("SSH_KEY_PATH") or None
 PROXY_URL = os.getenv("TG_PROXY_URL") or None  # 大陆服务器连不上 Telegram 时填代理，如 http://127.0.0.1:7890
 
-MAX_MSG = 3500
+MAX_MSG = 1750
 # 内存中保留的完整日志上限（字符），防止超长安装日志长期占内存；导出时取最新部分
 MAX_LOG_CHARS = 2_000_000
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)")
@@ -453,7 +453,7 @@ async def stream_process(
     last_flush = started
     last_sent = ""
     # Telegram 单条消息硬上限 4096 字符，留余量给截断提示
-    DISPLAY_LIMIT = 3800
+    DISPLAY_LIMIT = 1900
     # screen = 当前显示层：遇到脚本 clear 清屏时重置为新内容（不接着旧的往下堆）
     # all_output = 完整日志层：始终累积，供「导出日志」打包，不受清屏影响
     screen = ""
@@ -536,8 +536,10 @@ async def stream_process(
             except asyncio.TimeoutError:
                 chunk = ""
             if chunk:
-                # 检测脚本 clear 清屏：清屏后重绘的内容覆盖旧显示，不再往下堆
                 if CLEAR_RE.search(chunk):
+                    # 清屏前先把当前画面强制推送出去：脚本「输出结果 → 立即 clear 重绘菜单」
+                    # 时，若不做这一步，结果会被 1 秒节流吞掉，从未显示，看起来像没反应
+                    await flush(force=True)
                     screen = ""
                 c = clean(chunk)
                 all_output += c
@@ -562,6 +564,11 @@ async def stream_process(
                     # 可重复导航提示（按 Enter 继续/返回主菜单）：应答后从 scan 移除，防同一批输出反复触发
                     for pattern, answer in REPEAT_RULES:
                         if pattern in scan:
+                            # 先把操作结果画面推送到聊天框并停留 2 秒，再自动回车返回主菜单；
+                            # 否则脚本收到回车后立刻 clear 清屏，结果（安装提示/规则列表等）
+                            # 会被冲掉从未显示，看起来像「选了没反应」
+                            await flush(force=True)
+                            await asyncio.sleep(2.0)
                             try:
                                 proc.stdin.write(answer)
                             except Exception as exc:
