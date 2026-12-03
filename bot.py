@@ -167,7 +167,7 @@ RUN_KEYBOARD = ReplyKeyboardMarkup(
 CANCEL_KEYBOARD = ReplyKeyboardMarkup(
     [
         [KeyboardButton("Enter"), KeyboardButton("Ctrl+C")],
-        [KeyboardButton("取消")],
+        [KeyboardButton("返回")],
     ],
     resize_keyboard=True,
 )
