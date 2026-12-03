@@ -122,10 +122,10 @@ PORTS_CMD = (
 
 # 节点脚本：CentOS 用 yum；Ubuntu/Debian 自动换成 apt（脚本本身支持两者）
 NODE_CMD_YUM = '''yum install wget -y
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/NameQC/Work-L2TP/master/l2tp-modern.sh)"'''
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/NameQC/Work-L2TP/main/l2tp-modern.sh)"'''
 
 NODE_CMD_APT = '''apt-get update -y && apt-get install -y wget
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/NameQC/Work-L2TP/master/l2tp-modern.sh)"'''
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/NameQC/Work-L2TP/main/l2tp-modern.sh)"'''
 
 # 一键安装时自动回答交互式提问；留空即采用脚本默认值
 AUTO_RULES = [
