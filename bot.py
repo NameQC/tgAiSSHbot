@@ -288,18 +288,7 @@ async def on_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Enter：向服务器发送回车（脚本提示「按 Enter 继续/返回主菜单」时点它）。\n"
         "Ctrl+C：中止当前正在执行的命令；未执行任何命令时按下无效果。\n"
         "导出日志：把最近一次命令的完整输出作为 txt 文件发给你，不在服务器执行任何命令。\n\n"
-        "【斜杠命令】（点输入框左侧「菜单」可直接选）\n"
-        "  /ports — 查看服务器所有已开放端口\n"
-        "  /openports — 开放指定端口（输入数字，TCP+UDP）\n"
-        "  /bt — 搭建宝塔面板\n"
-        "  /l2tp — 搭建L2TP（一键搭建节点）\n"
-        "  /aapanel — 安装国际版宝塔\n"
-        "  /xui — 搭建x-ui\n"
-        "  /realmt — Realmt 端口转发\n"
-        "  /jumpserver — jumpserver堡垒\n"
-        "  /server — 查看目前已登录的服务器信息\n\n"
-        "搭建类命令（bt/l2tp/aapanel/xui/realmt/jumpserver）会先询问，\n"
-        "点「确认」才开始执行，点「按错了」则取消且不会执行。\n\n"
+
         "其他：/id 查看自己的 ID，/disconnect 断开连接",
         reply_markup=KEYBOARD,
         parse_mode="Markdown",
